@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TLE 過境預測 TLE Pass Predictor</title>
+<style>
+:root{--bg:#070b16;--panel:#101830;--panel2:#0c1226;--ink:#e8edff;--mut:#93a0c4;--acc:#ffb347;--acc2:#57c7ff;--ok:#5ee08a;--bad:#ff7a7a;--line:#26315c}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:radial-gradient(1100px 600px at 80% -10%,#1b2a5e 0,var(--bg) 55%);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI","Noto Sans TC","PingFang TC",sans-serif;line-height:1.55}
+header{padding:22px 16px 6px;max-width:1080px;margin:auto}
+h1{margin:0;font-size:clamp(24px,5vw,38px);letter-spacing:.02em}
+h1 .en{color:var(--acc);font-size:.55em;display:block;letter-spacing:.14em;text-transform:uppercase}
+.sub{color:var(--mut);max-width:72ch}
+main{max-width:1080px;margin:auto;padding:12px 16px 28px;display:grid;gap:14px}
+.card{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.card h2{margin:0 0 10px;font-size:18px}.card h2 span{color:var(--acc2);font-size:12px;letter-spacing:.12em;text-transform:uppercase;margin-left:6px}
+.grid{display:grid;gap:12px}@media(min-width:820px){.grid.two{grid-template-columns:1fr 1fr}.grid.side{grid-template-columns:360px 1fr}}
+label{display:block;font-size:13px;color:var(--mut);margin-bottom:4px}
+input,select,textarea{width:100%;background:#0a0f22;color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:9px 10px;font:inherit;font-size:15px}
+textarea{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;white-space:pre;overflow-x:auto}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--acc2);outline-offset:1px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+button{background:var(--acc);color:#1a1200;border:0;border-radius:10px;padding:11px 16px;font:inherit;font-weight:700;cursor:pointer;width:100%}
+button.ghost{background:transparent;color:var(--acc2);border:1px solid var(--line);font-weight:600}
+button:active{transform:translateY(1px)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.kpi{background:#0a0f22;border:1px solid var(--line);border-radius:11px;padding:10px}
+.kpi b{display:block;font-size:20px;color:var(--acc)} .kpi small{color:var(--mut)}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{color:var(--mut);font-weight:600}td:first-child,th:first-child{text-align:left}
+tr.sel td{background:rgba(87,199,255,.12)}tbody tr{cursor:pointer}
+.scroll{overflow-x:auto}
+canvas{width:100%;height:auto;display:block;background:#080d1e;border:1px solid var(--line);border-radius:11px}
+.note{color:var(--mut);font-size:13px}.warn{color:var(--acc)}
+.err{color:var(--bad);min-height:1.4em;font-size:14px}
+footer{max-width:1080px;margin:auto;padding:0 16px 34px;color:var(--mut);font-size:13px}
+code{color:var(--acc2)}
+</style>
+</head>
+<body>
+<header>
+<h1>TLE 過境預測<span class="en">TLE Pass Predictor</span></h1>
+<p class="sub">貼上兩行式軌道根數（TLE），以克卜勒方程式 + J2 長期攝動（升交點、近地點、平近點角的長期漂移）做<strong>近似傳播</strong>，預測地面站的過境時間（AOS／TCA／LOS）、最大仰角、方位角與都卜勒頻移。⚠️ 本工具<strong>非 SGP4 精度</strong>，僅供教學與概略規劃。</p>
+</header>
+<main>
+<section class="card">
+<h2>輸入<span>Input</span></h2>
+<div class="grid side">
+<div>
+<label for="tle">TLE（範例：ISS，舊曆元，僅供示範）</label>
+<textarea id="tle" rows="4" spellcheck="false">ISS (ZARYA)
+1 25544U 98067A   24001.50000000  .00016717  00000-0  10270-3 0  9000
+2 25544  51.6400 208.9163 0006703  69.9862  25.2906 15.49560532 12345</textarea>
+<div class="err" id="err" role="alert"></div>
+<div class="row">
+<div><label for="preset">地面站預設</label>
+<select id="preset">
+<option value="25.033,121.565,10">台北 Taipei</option>
+<option value="22.62,120.31,10">高雄 Kaohsiung</option>
+<option value="35.68,139.69,40">東京 Tokyo</option>
+<option value="37.42,-122.08,30">矽谷 Silicon Valley</option>
+<option value="51.51,-0.13,25">倫敦 London</option>
+<option value="-33.87,151.21,60">雪梨 Sydney</option>
+</select></div>
+<div><label for="freq">下行頻率 (MHz)</label><input id="freq" type="number" value="437.8" step="0.1" min="1"></div>
+</div>
+<div class="row3" style="margin-top:10px">
+<div><label for="lat">緯度 (°)</label><input id="lat" type="number" step="0.001" value="25.033"></div>
+<div><label for="lon">經度 (°E)</label><input id="lon" type="number" step="0.001" value="121.565"></div>
+<div><label for="alt">站高 (m)</label><input id="alt" type="number" step="1" value="10"></div>
+</div>
+<div class="row3" style="margin-top:10px">
+<div><label for="hours">預測時長 (h)</label><input id="hours" type="number" value="48" min="1" max="240"></div>
+<div><label for="minel">最低仰角 (°)</label><input id="minel" type="number" value="10" min="0" max="80"></div>
+<div><label for="start">起始時間（本地）</label><input id="start" type="datetime-local"></div>
+</div>
+<div class="row" style="margin-top:12px">
+<button id="run">計算過境</button>
+<button id="now" class="ghost" type="button">起始時間設為現在</button>
+</div>
+<p class="note">預設起始時間為 TLE 曆元（epoch），因為近似傳播離曆元越遠誤差越大。實際追蹤請用最新 TLE 並以 SGP4 軟體為準。</p>
+</div>
+<div>
+<div class="kpis" id="kpis"></div>
+<p class="note" id="elems"></p>
+<canvas id="sky" width="640" height="420" aria-label="天空極座標圖與仰角曲線"></canvas>
+<p class="note">左：選取過境的天空軌跡（極座標，中心為天頂，外圈為地平線，N 上 E 右）。右：仰角與都卜勒頻移隨時間變化。</p>
+</div>
+</div>
+</section>
+
+<section class="card">
+<h2>過境列表<span>Passes</span></h2>
+<div class="scroll"><table id="passes">
+<thead><tr><th>#</th><th>AOS（升起）</th><th>TCA（最高點）</th><th>LOS（落下）</th><th>時長</th><th>最大仰角</th><th>AOS 方位</th><th>LOS 方位</th><th>最小距離</th><th>都卜勒範圍</th></tr></thead>
+<tbody></tbody></table></div>
+<p class="note" id="passnote"></p>
+</section>
+
+<section class="card">
+<h2>方法說明<span>Method</span></h2>
+<p class="note">解析 TLE 固定欄位（傾角、升交點赤經、離心率、近地點幅角、平近點角、平均運動）。由平均運動反推半長軸 a=(μ/n²)<sup>1/3</sup>，以牛頓法解克卜勒方程式 E−e·sinE=M，換算真近點角與 ECI 位置／速度；再加上 J2 長期項修正 Ω、ω、M 的漂移率（不含短週期項與大氣阻力模型）。ECI 以 GMST 旋轉至 ECEF（球形地球近似），轉成地面站 ENU 座標得方位／仰角／斜距；都卜勒 Δf = −(ṙ/c)·f₀，ṙ 為斜距變化率（由速度向量投影）。過境搜尋以 20 秒步進掃描仰角門檻，再以二分法精修 AOS／LOS 至約 1 秒。</p>
+</section>
+</main>
+<footer>
+<p><strong>免責聲明 Disclaimer：</strong>本網站為非營利教育用途。所有傳播皆為示意／教學模型（近似傳播，非 SGP4 精度），未含完整攝動、大氣阻力與精確地球自轉參數；預測結果可能與實際過境相差數分鐘至更多，不可用於導航、通訊排程或任何安全相關用途。範例 TLE 為舊資料，僅供示範格式。</p>
+</footer>
+<script>
+(function(){
+'use strict';
+var MU=398600.4418, RE=6378.137, C_KMS=299792.458, J2=1.08262668e-3, D2R=Math.PI/180, R2D=180/Math.PI;
+function wrap2pi(x){x%=2*Math.PI;return x<0?x+2*Math.PI:x;}
+function wrapPi(x){x=wrap2pi(x);return x>Math.PI?x-2*Math.PI:x;}
+
+/* ---------- TLE parsing (fixed columns, 1-based per NORAD spec) ---------- */
+function parseTLE(text){
+  var lines=String(text||'').split(/\r?\n/).map(function(s){return s.replace(/\s+$/,'');}).filter(function(s){return s.trim().length>0;});
+  var name='',l1=null,l2=null;
+  for(var i=0;i<lines.length;i++){
+    if(lines[i].charAt(0)==='1'&&lines[i].charAt(1)===' ')l1=lines[i];
+    else if(lines[i].charAt(0)==='2'&&lines[i].charAt(1)===' ')l2=lines[i];
+    else if(!name)name=lines[i].trim();
+  }
+  if(!l1||!l2)throw new Error('找不到 TLE 第 1 / 第 2 行（需以 "1 " 與 "2 " 開頭）');
+  function f(s,a,b){return parseFloat(s.substring(a-1,b));}
+  function impEcc(s){ // implied decimal point exponent field e.g. " 10270-3"
+    var m=/([+-]?)(\d+)([+-]\d+)/.exec(s.replace(/\s/g,''));if(!m)return 0;
+    return (m[1]==='-'?-1:1)*parseFloat('0.'+m[2])*Math.pow(10,parseInt(m[3],10));
+  }
+  var epochYear2=parseInt(l1.substring(18,20),10);
+  var epochYear=epochYear2<57?2000+epochYear2:1900+epochYear2;
+  var epochDay=f(l1,21,32);
+  var epochMs=Date.UTC(epochYear,0,1)+(epochDay-1)*86400000;
+  var meanMotion=f(l2,53,63); // rev/day
+  if(!(meanMotion>0))throw new Error('平均運動（mean motion）解析失敗');
+  var n=meanMotion*2*Math.PI/86400; // rad/s
+  var a=Math.cbrt(MU/(n*n));
+  return {
+    name:name||'未命名', catalog:l1.substring(2,7).trim(), classification:l1.charAt(7),
+    intlDesig:l1.substring(9,17).trim(), epochYear:epochYear, epochDay:epochDay, epochMs:epochMs,
+    ndot:f(l1,34,43), bstar:impEcc(l1.substring(53,61)),
+    inclinationDeg:f(l2,9,16), raanDeg:f(l2,18,25),
+    eccentricity:parseFloat('0.'+l2.substring(26,33).trim()),
+    argPerigeeDeg:f(l2,35,42), meanAnomalyDeg:f(l2,44,51),
+    meanMotionRevDay:meanMotion, revNumber:parseInt(l2.substring(63,68),10)||0,
+    semiMajorKm:a, periodMin:1440/meanMotion
+  };
+}
+
+/* ---------- Kepler ---------- */
+function solveKepler(M,e){
+  M=wrapPi(M);var E=e<0.8?M:Math.PI;
+  for(var i=0;i<60;i++){var d=(E-e*Math.sin(E)-M)/(1-e*Math.cos(E));E-=d;if(Math.abs(d)<1e-13)break;}
+  return E;
+}
+
+/* ---------- GMST (degrees) ---------- */
+function gmstDeg(ms){
+  var jd=ms/86400000+2440587.5, T=(jd-2451545.0)/36525;
+  var g=280.46061837+360.98564736629*(jd-2451545.0)+0.000387933*T*T-T*T*T/38710000;
+  return ((g%360)+360)%360;
+}
+
+/* ---------- Simplified propagation: Kepler + J2 secular rates ---------- */
+function propagate(tle,ms){
+  var dt=(ms-tle.epochMs)/1000;
+  var a=tle.semiMajorKm,e=tle.eccentricity,i=tle.inclinationDeg*D2R;
+  var n=tle.meanMotionRevDay*2*Math.PI/86400;
+  var p=a*(1-e*e), ci=Math.cos(i);
+  var k=1.5*J2*Math.pow(RE/p,2)*n; // common J2 secular factor
+  var raanDot=-k*ci;
+  var argpDot=0.5*k*(5*ci*ci-1);
+  var mDot=n+0.5*k*Math.sqrt(1-e*e)*(3*ci*ci-1);
+  var raan=tle.raanDeg*D2R+raanDot*dt;
+  var argp=tle.argPerigeeDeg*D2R+argpDot*dt;
+  var M=tle.meanAnomalyDeg*D2R+mDot*dt;
+  var E=solveKepler(M,e);
+  var cosE=Math.cos(E),sinE=Math.sin(E);
+  var nu=Math.atan2(Math.sqrt(1-e*e)*sinE,cosE-e);
+  var r=a*(1-e*cosE);
+  var xp=r*Math.cos(nu),yp=r*Math.sin(nu);
+  var h=Math.sqrt(MU*p);
+  var vxp=-(MU/h)*Math.sin(nu), vyp=(MU/h)*(e+Math.cos(nu));
+  var cO=Math.cos(raan),sO=Math.sin(raan),ci2=Math.cos(i),si=Math.sin(i),cw=Math.cos(argp),sw=Math.sin(argp);
+  // perifocal -> ECI rotation
+  var R=[[cO*cw-sO*sw*ci2,-cO*sw-sO*cw*ci2,sO*si],
+         [sO*cw+cO*sw*ci2,-sO*sw+cO*cw*ci2,-cO*si],
+         [sw*si,cw*si,ci2]];
+  var pos=[R[0][0]*xp+R[0][1]*yp,R[1][0]*xp+R[1][1]*yp,R[2][0]*xp+R[2][1]*yp];
+  var vel=[R[0][0]*vxp+R[0][1]*vyp,R[1][0]*vxp+R[1][1]*vyp,R[2][0]*vxp+R[2][1]*vyp];
+  var g=gmstDeg(ms)*D2R,cg=Math.cos(g),sg=Math.sin(g);
+  var ecef=[cg*pos[0]+sg*pos[1],-sg*pos[0]+cg*pos[1],pos[2]];
+  var omegaE=7.2921159e-5; // rad/s
+  var velEcef=[cg*vel[0]+sg*vel[1]+omegaE*ecef[1],-sg*vel[0]+cg*vel[1]-omegaE*ecef[0],vel[2]];
+  var lat=Math.asin(pos[2]/r)*R2D;
+  var lon=((Math.atan2(ecef[1],ecef[0])*R2D+540)%360)-180;
+  return {rECI:pos,vECI:vel,rECEF:ecef,vECEF:velEcef,rKm:r,latDeg:lat,lonDeg:lon,altKm:r-RE,
+          trueAnomalyDeg:wrap2pi(nu)*R2D,meanAnomalyDeg:wrap2pi(M)*R2D,
+          raanDeg:wrap2pi(raan)*R2D,argPerigeeDeg:wrap2pi(argp)*R2D,speedKmS:Math.sqrt(vel[0]*vel[0]+vel[1]*vel[1]+vel[2]*vel[2])};
+}
+
+/* ---------- Ground station look angles ---------- */
+function stationECEF(latDeg,lonDeg,altM){
+  var la=latDeg*D2R,lo=lonDeg*D2R,R=RE+(altM||0)/1000;
+  return [R*Math.cos(la)*Math.cos(lo),R*Math.cos(la)*Math.sin(lo),R*Math.sin(la)];
+}
+function lookAngles(tle,ms,station){
+  var s=propagate(tle,ms);
+  var st=stationECEF(station.lat,station.lon,station.altM);
+  var d=[s.rECEF[0]-st[0],s.rECEF[1]-st[1],s.rECEF[2]-st[2]];
+  var la=station.lat*D2R,lo=station.lon*D2R;
+  var east=-Math.sin(lo)*d[0]+Math.cos(lo)*d[1];
+  var north=-Math.sin(la)*Math.cos(lo)*d[0]-Math.sin(la)*Math.sin(lo)*d[1]+Math.cos(la)*d[2];
+  var up=Math.cos(la)*Math.cos(lo)*d[0]+Math.cos(la)*Math.sin(lo)*d[1]+Math.sin(la)*d[2];
+  var range=Math.sqrt(d[0]*d[0]+d[1]*d[1]+d[2]*d[2]);
+  var rangeRate=(d[0]*s.vECEF[0]+d[1]*s.vECEF[1]+d[2]*s.vECEF[2])/range; // km/s, + receding
+  return {azDeg:((Math.atan2(east,north)*R2D)+360)%360,
+          elDeg:Math.asin(up/range)*R2D,rangeKm:range,rangeRateKmS:rangeRate,
+          satLatDeg:s.latDeg,satLonDeg:s.lonDeg,altKm:s.altKm};
+}
+function dopplerHz(rangeRateKmS,freqMHz){return -rangeRateKmS/C_KMS*freqMHz*1e6;}
+
+/* ---------- Pass prediction ---------- */
+function predictPasses(tle,station,startMs,hours,minElDeg,freqMHz){
+  var step=30000,end=startMs+hours*3600000,passes=[];
+  function elAt(t){return lookAngles(tle,t,station).elDeg;}
+  function refine(t0,t1){ // bisection on el-minEl sign change
+    var f0=elAt(t0)-minElDeg;
+    for(var i=0;i<40&&t1-t0>500;i++){var tm=(t0+t1)/2,fm=elAt(tm)-minElDeg;
+      if((f0<0)===(fm<0)){t0=tm;f0=fm;}else t1=tm;}
+    return (t0+t1)/2;
+  }
+  var prevT=startMs,prevEl=elAt(startMs),inPass=prevEl>=minElDeg,aos=inPass?startMs:null;
+  for(var t=startMs+step;t<=end+step;t+=step){
+    var tt=Math.min(t,end),el=elAt(tt);
+    if(!inPass&&el>=minElDeg){aos=refine(prevT,tt);inPass=true;}
+    else if(inPass&&(el<minElDeg||tt===end)){
+      var los=el<minElDeg?refine(prevT,tt):tt;
+      // scan inside pass for TCA / extremes
+      var best={el:-90},minRange=1e12,dopMin=1e12,dopMax=-1e12,samples=[];
+      for(var s2=aos;s2<=los;s2+=Math.max(2000,(los-aos)/120)){
+        var la2=lookAngles(tle,s2,station);
+        samples.push({t:s2,az:la2.azDeg,el:la2.elDeg,range:la2.rangeKm,doppler:dopplerHz(la2.rangeRateKmS,freqMHz||437.8)});
+        if(la2.elDeg>best.el)best={el:la2.elDeg,t:s2,az:la2.azDeg};
+        if(la2.rangeKm<minRange)minRange=la2.rangeKm;
+        var dp=dopplerHz(la2.rangeRateKmS,freqMHz||437.8);
+        if(dp<dopMin)dopMin=dp;if(dp>dopMax)dopMax=dp;
+      }
+      var aLook=lookAngles(tle,aos,station),lLook=lookAngles(tle,los,station);
+      passes.push({aosMs:aos,tcaMs:best.t,losMs:los,durationSec:(los-aos)/1000,
+        maxElDeg:best.el,tcaAzDeg:best.az,aosAzDeg:aLook.azDeg,losAzDeg:lLook.azDeg,
+        minRangeKm:minRange,dopplerMinHz:dopMin,dopplerMaxHz:dopMax,samples:samples});
+      inPass=false;aos=null;
+    }
+    prevT=tt;prevEl=el;if(tt===end)break;
+  }
+  return passes;
+}
+
+/* ---------- UI ---------- */
+var $=function(id){return document.getElementById(id);};
+var state={tle:null,passes:[],selected:0};
+function fmtT(ms){var d=new Date(ms);function p(x){return (x<10?'0':'')+x;}
+  return (d.getMonth()+1)+'/'+d.getDate()+' '+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds());}
+function fmtDur(s){var m=Math.floor(s/60),ss=Math.round(s%60);return m+'分'+(ss<10?'0':'')+ss+'秒';}
+function toLocalInput(ms){var d=new Date(ms),p=function(x){return (x<10?'0':'')+x;};
+  return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T'+p(d.getHours())+':'+p(d.getMinutes());}
+
+function draw(){
+  var cv=$('sky');if(!cv||!cv.getContext)return;
+  var ctx=cv.getContext('2d');if(!ctx)return;
+  var W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);
+  var pass=state.passes[state.selected];
+  // sky polar plot (left half)
+  var cx=W*0.25,cy=H*0.52,R=Math.min(W*0.23,H*0.44);
+  ctx.strokeStyle='#26315c';ctx.fillStyle='#93a0c4';ctx.font='13px system-ui';ctx.textAlign='center';
+  [0,30,60].forEach(function(el){var rr=R*(90-el)/90;ctx.beginPath();ctx.arc(cx,cy,rr,0,7);ctx.stroke();
+    ctx.fillText(el+'°',cx+rr*0.72,cy-rr*0.72);});
+  ctx.fillText('N',cx,cy-R-6);ctx.fillText('E',cx+R+12,cy+4);ctx.fillText('S',cx,cy+R+16);ctx.fillText('W',cx-R-12,cy+4);
+  ctx.beginPath();ctx.moveTo(cx-R,cy);ctx.lineTo(cx+R,cy);ctx.moveTo(cx,cy-R);ctx.lineTo(cx,cy+R);ctx.stroke();
+  // elevation / doppler plot (right half)
+  var x0=W*0.54,x1=W*0.97,y0=H*0.12,y1=H*0.86;
+  ctx.strokeStyle='#26315c';ctx.strokeRect(x0,y0,x1-x0,y1-y0);
+  ctx.textAlign='left';ctx.fillText('仰角 (°)',x0,y0-6);
+  ctx.fillStyle='#57c7ff';ctx.fillText('都卜勒 (kHz)',x0+70,y0-6);ctx.fillStyle='#93a0c4';
+  if(!pass){ctx.textAlign='center';ctx.fillText('此時段無符合門檻的過境',W/2,H/2);return;}
+  function skyXY(az,el){var rr=R*(90-Math.max(el,0))/90,a=az*D2R;return[cx+rr*Math.sin(a),cy-rr*Math.cos(a)];}
+  ctx.strokeStyle='#ffb347';ctx.lineWidth=2.5;ctx.beginPath();
+  pass.samples.forEach(function(s,i){var p=skyXY(s.az,s.el);i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]);});
+  ctx.stroke();ctx.lineWidth=1;
+  [['AOS',pass.samples[0],'#5ee08a'],['LOS',pass.samples[pass.samples.length-1],'#ff7a7a']].forEach(function(m){
+    var p=skyXY(m[1].az,m[1].el);ctx.fillStyle=m[2];ctx.beginPath();ctx.arc(p[0],p[1],4.5,0,7);ctx.fill();
+    ctx.fillText(m[0],p[0]+8,p[1]-6);});
+  var t0=pass.aosMs,t1=pass.losMs,maxEl=Math.max(90,pass.maxElDeg);
+  var dMax=Math.max(1000,Math.abs(pass.dopplerMaxHz),Math.abs(pass.dopplerMinHz));
+  function plot(get,max,color){ctx.strokeStyle=color;ctx.lineWidth=2;ctx.beginPath();
+    pass.samples.forEach(function(s,i){var x=x0+(s.t-t0)/(t1-t0)*(x1-x0);
+      var y=y1-(get(s)/max)*(y1-y0)*0.5-(y1-y0)*0.0; if(color==='#57c7ff')y=(y0+y1)/2-(get(s)/max)*(y1-y0)/2;
+      else y=y1-(get(s)/max)*(y1-y0);
+      i?ctx.lineTo(x,y):ctx.moveTo(x,y);});ctx.stroke();ctx.lineWidth=1;}
+  ctx.strokeStyle='#26315c';ctx.beginPath();ctx.moveTo(x0,(y0+y1)/2);ctx.lineTo(x1,(y0+y1)/2);ctx.stroke();
+  plot(function(s){return s.el;},maxEl,'#ffb347');
+  plot(function(s){return s.doppler;},dMax,'#57c7ff');
+  ctx.fillStyle='#93a0c4';ctx.fillText(fmtT(t0),x0,y1+18);
+  ctx.textAlign='right';ctx.fillText(fmtT(t1),x1,y1+18);ctx.textAlign='left';
+}
+
+function run(){
+  var err=$('err');err.textContent='';
+  try{
+    var tle=parseTLE($('tle').value);state.tle=tle;
+    var station={lat:parseFloat($('lat').value),lon:parseFloat($('lon').value),altM:parseFloat($('alt').value)||0};
+    var hours=Math.min(240,Math.max(1,parseFloat($('hours').value)||48));
+    var minEl=parseFloat($('minel').value)||0;
+    var freq=parseFloat($('freq').value)||437.8;
+    var startMs=$('start').value?new Date($('start').value).getTime():tle.epochMs;
+    var passes=predictPasses(tle,station,startMs,hours,minEl,freq);
+    state.passes=passes;state.selected=0;
+    var atEpoch=propagate(tle,tle.epochMs);
+    $('kpis').innerHTML=
+      '<div class="kpi"><b>'+tle.periodMin.toFixed(1)+' 分</b><small>軌道週期（1440/平均運動）</small></div>'+
+      '<div class="kpi"><b>'+Math.round(tle.semiMajorKm)+' km</b><small>半長軸 a</small></div>'+
+      '<div class="kpi"><b>'+Math.round(atEpoch.altKm)+' km</b><small>曆元高度（近似）</small></div>'+
+      '<div class="kpi"><b>'+passes.length+' 次</b><small>'+hours+' 小時內過境（仰角 ≥ '+minEl+'°）</small></div>';
+    $('elems').innerHTML='解析結果：<code>'+tle.name+'</code> 目錄編號 '+tle.catalog+'，曆元 '+new Date(tle.epochMs).toISOString().slice(0,16).replace('T',' ')+' UTC，傾角 '+tle.inclinationDeg.toFixed(4)+'°，升交點 '+tle.raanDeg.toFixed(4)+'°，離心率 '+tle.eccentricity.toFixed(7)+'，近地點幅角 '+tle.argPerigeeDeg.toFixed(4)+'°，平近點角 '+tle.meanAnomalyDeg.toFixed(4)+'°，平均運動 '+tle.meanMotionRevDay.toFixed(8)+' rev/day，B* = '+tle.bstar.toExponential(2)+'（本模型未使用阻力項）。';
+    var tb=$('passes').querySelector('tbody');tb.innerHTML='';
+    passes.forEach(function(p,i){
+      var tr=document.createElement('tr');if(i===state.selected)tr.className='sel';
+      tr.innerHTML='<td>'+(i+1)+'</td><td>'+fmtT(p.aosMs)+'</td><td>'+fmtT(p.tcaMs)+'</td><td>'+fmtT(p.losMs)+'</td><td>'+fmtDur(p.durationSec)+'</td><td>'+p.maxElDeg.toFixed(1)+'°</td><td>'+p.aosAzDeg.toFixed(0)+'°</td><td>'+p.losAzDeg.toFixed(0)+'°</td><td>'+Math.round(p.minRangeKm)+' km</td><td>'+(p.dopplerMinHz/1000).toFixed(1)+' ~ +'+(p.dopplerMaxHz/1000).toFixed(1)+' kHz</td>';
+      tr.addEventListener('click',function(){state.selected=i;
+        Array.prototype.forEach.call(tb.children,function(r,j){r.className=j===i?'sel':'';});draw();});
+      tb.appendChild(tr);
+    });
+    $('passnote').textContent=passes.length?
+      '點選任一列可在上方圖表檢視該次過境。時間為瀏覽器本地時區；都卜勒以 '+freq+' MHz 計算，衛星接近時為正、遠離時為負，TCA 附近穿越零點。':
+      '此時段內沒有仰角達門檻的過境，請放寬最低仰角或延長預測時長。';
+    draw();
+  }catch(e){err.textContent='⚠️ '+e.message;}
+}
+
+function init(){
+  try{var tle=parseTLE($('tle').value);$('start').value=toLocalInput(tle.epochMs);}catch(e){}
+  $('preset').addEventListener('change',function(){
+    var v=this.value.split(',');$('lat').value=v[0];$('lon').value=v[1];$('alt').value=v[2];run();});
+  $('now').addEventListener('click',function(){$('start').value=toLocalInput(Date.now());run();});
+  $('run').addEventListener('click',run);
+  ['tle','lat','lon','alt','freq','hours','minel','start'].forEach(function(id){
+    $(id).addEventListener('change',run);});
+  run();
+}
+init(); // script is at end of <body>: DOM above is parsed
+
+window.__app={parseTLE:parseTLE,solveKepler:solveKepler,gmstDeg:gmstDeg,propagate:propagate,
+  stationECEF:stationECEF,lookAngles:lookAngles,dopplerHz:dopplerHz,predictPasses:predictPasses,
+  constants:{MU:MU,RE:RE,C_KMS:C_KMS,J2:J2},state:state,run:run};
+})();
+</script>
+</body>
+</html>
